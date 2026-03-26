@@ -17,7 +17,7 @@ describe("Default config", function () {
         continue;
       }
 
-      const hardforkHistoryEntry =
+      const hardforkHistoryEntry: number | undefined =
         mainnetChainConfig.hardforkHistory.get(hardfork);
       assert.isDefined(
         hardforkHistoryEntry,

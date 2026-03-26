@@ -1,10 +1,13 @@
 import {
   EVMResult,
-  getActivePrecompiles,
   InterpreterStep,
   Message,
 } from "@nomicfoundation/ethereumjs-evm";
-import { Address, bytesToBigInt } from "@nomicfoundation/ethereumjs-util";
+import {
+  Address,
+  bytesToBigInt,
+  bytesToHex,
+} from "@nomicfoundation/ethereumjs-util";
 import { VM } from "@nomicfoundation/ethereumjs-vm";
 import { assertHardhatInvariant } from "../../core/errors";
 
@@ -26,15 +29,17 @@ export class VMTracer {
   private _messageTraces: MessageTrace[] = [];
   private _enabled = false;
   private _lastError: Error | undefined;
-  private _maxPrecompileNumber = getActivePrecompiles(this._vm.common).size;
+  private readonly _precompileAddresses: Set<string>;
 
   constructor(
     private readonly _vm: VM,
     private readonly _getContractCode: (
       address: Address
     ) => Promise<Uint8Array>,
+    precompileAddresses: Set<string>,
     private readonly _throwErrors = true
   ) {
+    this._precompileAddresses = precompileAddresses;
     this._beforeMessageHandler = this._beforeMessageHandler.bind(this);
     this._stepHandler = this._stepHandler.bind(this);
     this._afterMessageHandler = this._afterMessageHandler.bind(this);
@@ -129,10 +134,14 @@ export class VMTracer {
         trace = createTrace;
       } else {
         const toAsBigInt = bytesToBigInt(message.to.toBytes());
+        const precompileAddress = bytesToHex(message.to.toBytes()).slice(2);
 
-        if (toAsBigInt > 0 && toAsBigInt <= this._maxPrecompileNumber) {
+        if (this._precompileAddresses.has(precompileAddress)) {
           const precompileTrace: PrecompileMessageTrace = {
-            precompile: Number(toAsBigInt),
+            precompile:
+              toAsBigInt > 0n && toAsBigInt <= 8n
+                ? Number(toAsBigInt)
+                : `0x${precompileAddress}`,
             calldata: new Uint8Array(message.data),
             value: message.value,
             returnData: DUMMY_RETURN_DATA,

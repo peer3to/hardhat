@@ -171,6 +171,22 @@ describe("Hardhat Network special options", function () {
     });
   });
 
+  describe("customPrecompiles", function () {
+    useFixtureProject("hardhat-network-custom-precompiles");
+    useEnvironment();
+
+    it("Should execute configured custom precompiles", async function () {
+      const result = await this.env.network.provider.send("eth_call", [
+        {
+          to: "0x0000000000000000000000000000000000000100",
+          data: "0x1234abcd",
+        },
+      ]);
+
+      assert.equal(result, "0x1234abcd");
+    });
+  });
+
   describe("accounts", function () {
     describe("mnemonic without passphrase", async function () {
       useFixtureProject("mnemonic-without-passphrase");

@@ -1,4 +1,8 @@
 import { Common } from "@nomicfoundation/ethereumjs-common";
+import type {
+  ExecResult,
+  PrecompileInput,
+} from "@nomicfoundation/ethereumjs-evm";
 import { LegacyTxData, TypedTransaction } from "@nomicfoundation/ethereumjs-tx";
 import { assert } from "chai";
 import {
@@ -11,6 +15,7 @@ import sinon from "sinon";
 
 import { defaultHardhatNetworkParams } from "../../../../src/internal/core/config/default-config";
 import { HardhatNode } from "../../../../src/internal/hardhat-network/provider/node";
+import { isPrecompileTrace } from "../../../../src/internal/hardhat-network/stack-traces/message-trace";
 import {
   ForkedNodeConfig,
   LocalNodeConfig,
@@ -84,6 +89,7 @@ describe("HardhatNode", () => {
     chains: defaultHardhatNetworkParams.chains,
     allowBlocksWithSameTimestamp: false,
     enableTransientStorage: false,
+    customPrecompiles: [],
   };
   const gasPrice = 20;
   let node: HardhatNode;
@@ -909,6 +915,7 @@ describe("HardhatNode", () => {
       coinbase: "0x0000000000000000000000000000000000000000",
       allowBlocksWithSameTimestamp: false,
       enableTransientStorage: false,
+      customPrecompiles: [],
     };
 
     describe("when forking with a default hardfork activation history", function () {
@@ -1076,6 +1083,7 @@ describe("HardhatNode", () => {
       coinbase: "0x0000000000000000000000000000000000000000",
       allowBlocksWithSameTimestamp: false,
       enableTransientStorage: false,
+      customPrecompiles: [],
     };
     const [, hardhatNode] = await HardhatNode.create(nodeConfig);
 
@@ -1110,6 +1118,7 @@ describe("HardhatNode", () => {
       coinbase: "0x0000000000000000000000000000000000000000",
       allowBlocksWithSameTimestamp: false,
       enableTransientStorage: true,
+      customPrecompiles: [],
     };
 
     describe("When on a fork that doesn't support it", function () {
@@ -1281,6 +1290,7 @@ describe("HardhatNode", () => {
       coinbase: "0x0000000000000000000000000000000000000000",
       allowBlocksWithSameTimestamp: false,
       enableTransientStorage: false,
+      customPrecompiles: [],
     };
 
     describe("When in a pre-cancun hardfork", function () {
@@ -1582,6 +1592,7 @@ describe("HardhatNode", () => {
       coinbase: "0x0000000000000000000000000000000000000000",
       allowBlocksWithSameTimestamp: false,
       enableTransientStorage: false,
+      customPrecompiles: [],
     };
 
     describe("When in a pre-cancun hardfork", function () {
@@ -1744,6 +1755,7 @@ describe("HardhatNode", () => {
       coinbase: "0x0000000000000000000000000000000000000000",
       allowBlocksWithSameTimestamp: false,
       enableTransientStorage: false,
+      customPrecompiles: [],
     };
 
     describe("When in a pre-cancun hardfork", function () {
@@ -1887,6 +1899,48 @@ describe("HardhatNode", () => {
 
         assert.isUndefined(estimateGasResult.error);
       });
+    });
+  });
+
+  describe("customPrecompiles", function () {
+    it("should execute a configured custom precompile in runCall", async function () {
+      const precompileAddress = "0x0000000000000000000000000000000000000100";
+      const customPrecompile = ({ data }: PrecompileInput): ExecResult => ({
+        executionGasUsed: 7n,
+        returnValue: Uint8Array.from(data),
+      });
+
+      const [, hardhatNode] = await HardhatNode.create({
+        ...config,
+        customPrecompiles: [
+          {
+            address: precompileAddress,
+            function: customPrecompile,
+          },
+        ],
+      });
+
+      const callResult = await hardhatNode.runCall(
+        {
+          to: toBuffer(precompileAddress),
+          from: toBuffer(DEFAULT_ACCOUNTS_ADDRESSES[0]),
+          data: toBuffer("0x1234abcd"),
+          value: 0n,
+          gasLimit: 1_000_000n,
+        },
+        0n
+      );
+
+      assert.isUndefined(callResult.error);
+      assert.equal(bufferToHex(callResult.result.value), "0x1234abcd");
+      assert.isDefined(callResult.trace);
+
+      const trace = callResult.trace;
+      if (trace === undefined || !isPrecompileTrace(trace)) {
+        assert.fail("Expected a precompile trace");
+      }
+
+      assert.deepEqual(trace.precompile, precompileAddress);
     });
   });
 });

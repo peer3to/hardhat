@@ -785,6 +785,35 @@ describe("Config resolution", () => {
 
         assert.equal(config.networks.hardhat.hardfork, "shanghai");
       });
+
+      it("should normalize custom precompile addresses and preserve their function references", function () {
+        const precompile = () => ({
+          executionGasUsed: 0n,
+          returnValue: new Uint8Array(),
+        });
+
+        const config = resolveConfig(__filename, {
+          networks: {
+            hardhat: {
+              customPrecompiles: [
+                {
+                  address: "100",
+                  function: precompile,
+                },
+              ],
+            },
+          },
+        });
+
+        assert.equal(
+          config.networks.hardhat.customPrecompiles?.[0].address,
+          "0x100"
+        );
+        assert.strictEqual(
+          config.networks.hardhat.customPrecompiles?.[0].function,
+          precompile
+        );
+      });
     });
 
     describe("HTTP networks resolution", function () {

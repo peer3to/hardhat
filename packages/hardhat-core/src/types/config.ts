@@ -1,3 +1,5 @@
+import type { ExecResult, PrecompileInput } from "@nomicfoundation/ethereumjs-evm";
+
 // This file defines the different config types.
 //
 // For each possible kind of config value, we have two types:
@@ -58,6 +60,16 @@ export interface HardhatNetworkUserConfig {
   coinbase?: string;
   chains?: HardhatNetworkChainsUserConfig;
   enableTransientStorage?: boolean;
+  customPrecompiles?: HardhatNetworkCustomPrecompileUserConfig[];
+}
+
+export type HardhatNetworkCustomPrecompileFunction = (
+  input: PrecompileInput
+) => Promise<ExecResult> | ExecResult;
+
+export interface HardhatNetworkCustomPrecompileUserConfig {
+  address: string;
+  function: HardhatNetworkCustomPrecompileFunction;
 }
 
 export type HardhatNetworkAccountsUserConfig =
@@ -155,6 +167,12 @@ export interface HardhatNetworkConfig {
   chains: HardhatNetworkChainsConfig;
   allowBlocksWithSameTimestamp?: boolean;
   enableTransientStorage?: boolean;
+  customPrecompiles?: HardhatNetworkCustomPrecompileConfig[];
+}
+
+export interface HardhatNetworkCustomPrecompileConfig {
+  address: string;
+  function: HardhatNetworkCustomPrecompileFunction;
 }
 
 export type HardhatNetworkAccountsConfig =

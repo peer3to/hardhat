@@ -1569,6 +1569,73 @@ contract C {
           assert.equal(await getChainIdFromContract(this.provider), chainId);
         });
 
+        describe("customPrecompiles", function () {
+          const precompileAddress =
+            "0x0000000000000000000000000000000000000100";
+          const customPrecompile = ({ data }: { data: Uint8Array }) => ({
+            executionGasUsed: 7n,
+            returnValue: Uint8Array.from(data),
+          });
+
+          useProvider({
+            customPrecompiles: [
+              {
+                address: precompileAddress,
+                function: customPrecompile,
+              },
+            ],
+          });
+
+          it("should execute a configured custom precompile through eth_call", async function () {
+            const result = await this.provider.send("eth_call", [
+              {
+                from: DEFAULT_ACCOUNTS_ADDRESSES[0],
+                to: precompileAddress,
+                data: "0x1234abcd",
+              },
+            ]);
+
+            assert.equal(result, "0x1234abcd");
+          });
+
+          it("should let a Solidity contract call a configured custom precompile", async function () {
+            const [_, compilerOutput] = await compileLiteral(`
+              contract PrecompileCaller {
+                function callPrecompile(bytes calldata input) external view returns (bytes memory output) {
+                  (bool success, bytes memory result) = address(0x100).staticcall(input);
+                  require(success, "precompile call failed");
+                  return result;
+                }
+              }
+            `);
+
+            const contract =
+              compilerOutput.contracts["literal.sol"].PrecompileCaller;
+            const contractAddress = await deployContract(
+              this.provider,
+              `0x${contract.evm.bytecode.object}`
+            );
+
+            const contractInterface = new ethers.Interface(contract.abi);
+            const result = await this.provider.send("eth_call", [
+              {
+                from: DEFAULT_ACCOUNTS_ADDRESSES[0],
+                to: contractAddress,
+                data: contractInterface.encodeFunctionData("callPrecompile", [
+                  "0x1234abcd",
+                ]),
+              },
+            ]);
+
+            const [returnedData] = contractInterface.decodeFunctionResult(
+              "callPrecompile",
+              result
+            );
+
+            assert.equal(returnedData, "0x1234abcd");
+          });
+        });
+
         it("should reject blob transactions", async function () {
           await assertInvalidInputError(
             this.provider,

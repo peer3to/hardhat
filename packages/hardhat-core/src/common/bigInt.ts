@@ -1,6 +1,6 @@
 import type { BigNumber as EthersBigNumberType } from "ethers-v5";
 // eslint-disable-next-line import/no-extraneous-dependencies
-import type { BigNumber as BigNumberJsType } from "bignumber.js";
+import type BigNumberJsType from "bignumber.js";
 // eslint-disable-next-line import/no-extraneous-dependencies
 import type { default as BNType } from "bn.js";
 
@@ -83,7 +83,7 @@ function isEthersBigNumber(n: any) {
 function isBigNumberJsBigNumber(n: any) {
   try {
     // eslint-disable-next-line import/no-extraneous-dependencies
-    const BigNumber: typeof BigNumberJsType = require("bignumber.js").BigNumber;
+    const BigNumber: typeof import("bignumber.js") = require("bignumber.js");
     return BigNumber.isBigNumber(n);
   } catch (e) {
     return false;

@@ -85,7 +85,7 @@ export async function traceTransaction(
 
   const getContractCode = vm.stateManager.getContractCode.bind(vm.stateManager);
 
-  const vmTracer = new VMTracer(vm, getContractCode);
+  const vmTracer = new VMTracer(vm, getContractCode, new Set());
   vmTracer.enableTracing();
 
   try {

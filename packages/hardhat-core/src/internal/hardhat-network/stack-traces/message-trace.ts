@@ -22,7 +22,7 @@ export interface BaseMessageTrace {
 }
 
 export interface PrecompileMessageTrace extends BaseMessageTrace {
-  precompile: number;
+  precompile: number | string;
   calldata: Uint8Array;
 }
 

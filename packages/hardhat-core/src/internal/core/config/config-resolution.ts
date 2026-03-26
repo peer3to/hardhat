@@ -128,6 +128,15 @@ function normalizeHexString(str: string): string {
   return `0x${normalized}`;
 }
 
+function resolveCustomPrecompiles(
+  customPrecompiles: HardhatNetworkUserConfig["customPrecompiles"]
+): HardhatNetworkConfig["customPrecompiles"] {
+  return customPrecompiles?.map(({ address, function: precompileFn }) => ({
+    address: normalizeHexString(address),
+    function: precompileFn,
+  }));
+}
+
 function resolveHardhatNetworkConfig(
   hardhatNetworkConfig: HardhatNetworkUserConfig = {}
 ): HardhatNetworkConfig {
@@ -191,6 +200,11 @@ function resolveHardhatNetworkConfig(
   const initialDate =
     hardhatNetworkConfig.initialDate ?? new Date().toISOString();
 
+  const customPrecompiles =
+    hardhatNetworkConfig.customPrecompiles !== undefined
+      ? resolveCustomPrecompiles(hardhatNetworkConfig.customPrecompiles)
+      : undefined;
+
   const chains: HardhatNetworkChainsConfig = new Map(
     defaultHardhatNetworkParams.chains
   );
@@ -227,6 +241,7 @@ function resolveHardhatNetworkConfig(
     initialBaseFeePerGas,
     initialDate,
     minGasPrice,
+    customPrecompiles,
     chains,
   };
 
@@ -236,6 +251,9 @@ function resolveHardhatNetworkConfig(
   }
   if (config.initialBaseFeePerGas === undefined) {
     delete config.initialBaseFeePerGas;
+  }
+  if (config.customPrecompiles === undefined) {
+    delete config.customPrecompiles;
   }
 
   if (

@@ -1,4 +1,5 @@
 import type { ReturnData } from "./return-data";
+import type { HardhatNetworkCustomPrecompileConfig } from "../../../types/config";
 
 import { Block } from "@nomicfoundation/ethereumjs-block";
 import { RunBlockResult } from "@nomicfoundation/ethereumjs-vm";
@@ -33,6 +34,7 @@ interface CommonConfig {
   chains: HardhatNetworkChainsConfig;
   allowBlocksWithSameTimestamp: boolean;
   enableTransientStorage: boolean;
+  customPrecompiles: HardhatNetworkCustomPrecompileConfig[];
 }
 
 export type LocalNodeConfig = CommonConfig;

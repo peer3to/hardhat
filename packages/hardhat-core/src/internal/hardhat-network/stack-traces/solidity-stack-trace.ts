@@ -67,7 +67,7 @@ export interface UnrecognizedContractCallstackEntryStackTraceEntry {
 
 export interface PrecompileErrorStackTraceEntry {
   type: StackTraceEntryType.PRECOMPILE_ERROR;
-  precompile: number;
+  precompile: number | string;
   sourceReference?: undefined;
 }
 

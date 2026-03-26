@@ -1,4 +1,5 @@
 import { HardhatNetworkChainsConfig } from "../../../../src/types/config";
+import type { HardhatNetworkCustomPrecompileConfig } from "../../../../src/types/config";
 import { defaultHardhatNetworkParams } from "../../../../src/internal/core/config/default-config";
 import { BackwardsCompatibilityProviderAdapter } from "../../../../src/internal/core/providers/backwards-compatibility";
 import { JsonRpcServer } from "../../../../src/internal/hardhat-network/jsonrpc/server";
@@ -53,6 +54,7 @@ export interface UseProviderOptions {
   coinbase?: string;
   chains?: HardhatNetworkChainsConfig;
   forkBlockNumber?: number;
+  customPrecompiles?: HardhatNetworkCustomPrecompileConfig[];
 }
 
 export function useProvider({
@@ -71,6 +73,7 @@ export function useProvider({
   mempool = DEFAULT_MEMPOOL_CONFIG,
   coinbase,
   chains = defaultHardhatNetworkParams.chains,
+  customPrecompiles = [],
 }: UseProviderOptions = {}) {
   beforeEach("Initialize provider", async function () {
     this.logger = new FakeModulesLogger(loggerEnabled);
@@ -97,6 +100,7 @@ export function useProvider({
         coinbase,
         allowBlocksWithSameTimestamp,
         enableTransientStorage: false,
+        customPrecompiles,
       },
       this.logger
     );

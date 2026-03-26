@@ -4,6 +4,7 @@ import type {
   EIP1193Provider,
   EthSubscription,
   HardhatNetworkChainsConfig,
+  HardhatNetworkCustomPrecompileConfig,
   RequestArguments,
 } from "../../../types";
 
@@ -81,6 +82,7 @@ interface HardhatNetworkProviderConfig {
   forkConfig?: ForkConfig;
   forkCachePath?: string;
   enableTransientStorage: boolean;
+  customPrecompiles: HardhatNetworkCustomPrecompileConfig[];
 }
 
 export class HardhatNetworkProvider
@@ -255,6 +257,7 @@ export class HardhatNetworkProvider
       chains: this._config.chains,
       allowBlocksWithSameTimestamp: this._config.allowBlocksWithSameTimestamp,
       enableTransientStorage: this._config.enableTransientStorage,
+      customPrecompiles: this._config.customPrecompiles,
     };
 
     const [common, node] = await HardhatNode.create(config);

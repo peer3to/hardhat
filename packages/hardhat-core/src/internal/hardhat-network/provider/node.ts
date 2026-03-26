@@ -31,7 +31,11 @@ import {
   RunTxResult,
   VM,
 } from "@nomicfoundation/ethereumjs-vm";
-import { EVM, EVMResult } from "@nomicfoundation/ethereumjs-evm";
+import {
+  EVM,
+  EVMResult,
+  getActivePrecompiles,
+} from "@nomicfoundation/ethereumjs-evm";
 import { DefaultStateManager } from "@nomicfoundation/ethereumjs-statemanager";
 import { SignTypedDataVersion, signTypedData } from "@metamask/eth-sig-util";
 import chalk from "chalk";
@@ -41,7 +45,10 @@ import EventEmitter from "events";
 
 import * as BigIntUtils from "../../util/bigint";
 import { CompilerInput, CompilerOutput } from "../../../types";
-import { HardforkHistoryConfig } from "../../../types/config";
+import {
+  HardforkHistoryConfig,
+  HardhatNetworkCustomPrecompileConfig,
+} from "../../../types/config";
 import { HARDHAT_NETWORK_SUPPORTED_HARDFORKS } from "../../constants";
 import {
   HARDHAT_NETWORK_DEFAULT_INITIAL_BASE_FEE_PER_GAS,
@@ -157,6 +164,7 @@ export class HardhatNode extends EventEmitter {
       chainId,
       allowBlocksWithSameTimestamp,
       enableTransientStorage,
+      customPrecompiles,
     } = config;
 
     const allowUnlimitedContractSize =
@@ -185,6 +193,16 @@ export class HardhatNode extends EventEmitter {
     let forkClient: JsonRpcClient | undefined;
 
     const common = makeCommon(config);
+    const evmCustomPrecompiles = customPrecompiles.map(
+      ({ address, function: precompileFn }) => ({
+        address: Address.fromString(address),
+        function: precompileFn,
+      })
+    );
+    const activePrecompiles = getActivePrecompiles(
+      common,
+      evmCustomPrecompiles
+    );
 
     if (isForkedNodeConfig(config)) {
       const {
@@ -248,7 +266,10 @@ export class HardhatNode extends EventEmitter {
         hardforkActivations = config.chains.get(forkNetworkId)!.hardforkHistory;
       }
     } else {
-      const stateTrie = await makeStateTrie(genesisAccounts);
+      const stateTrie = await makeStateTrie(
+        genesisAccounts,
+        Array.from(activePrecompiles.keys())
+      );
 
       stateManager = new DefaultStateManager({
         trie: stateTrie,
@@ -298,6 +319,7 @@ export class HardhatNode extends EventEmitter {
       allowUnlimitedInitCodeSize: allowUnlimitedContractSize,
       blockchain,
       common,
+      customPrecompiles: evmCustomPrecompiles,
       stateManager,
     });
 
@@ -337,7 +359,9 @@ export class HardhatNode extends EventEmitter {
       forkBlockHash,
       nextBlockBaseFeePerGas,
       forkClient,
-      enableTransientStorage
+      enableTransientStorage,
+      evmCustomPrecompiles,
+      new Set(activePrecompiles.keys())
     );
 
     return [common, node];
@@ -426,7 +450,12 @@ Hardhat Network's forking functionality only works with blocks from at least spu
     private _forkBlockHash?: string,
     nextBlockBaseFee?: bigint,
     private _forkClient?: JsonRpcClient,
-    private readonly _enableTransientStorage: boolean = false
+    private readonly _enableTransientStorage: boolean = false,
+    private readonly _customPrecompiles: Array<{
+      address: Address;
+      function: HardhatNetworkCustomPrecompileConfig["function"];
+    }> = [],
+    activePrecompileAddresses: Set<string> = new Set()
   ) {
     super();
 
@@ -439,6 +468,7 @@ Hardhat Network's forking functionality only works with blocks from at least spu
     this._vmTracer = new VMTracer(
       this._vm,
       this._stateManager.getContractCode.bind(this._stateManager),
+      activePrecompileAddresses,
       false
     );
     this._vmTracer.enableTracing();
@@ -1476,7 +1506,17 @@ Hardhat Network's forking functionality only works with blocks from at least spu
           blockNumber
         );
 
+        const evm = new EVM({
+          allowUnlimitedContractSize: this.allowUnlimitedContractSize,
+          allowUnlimitedInitCodeSize: this.allowUnlimitedContractSize,
+          common,
+          stateManager: this._vm.stateManager,
+          blockchain: this._vm.blockchain,
+          customPrecompiles: this._customPrecompiles,
+        });
+
         vm = await VM.create({
+          evm,
           common,
           activatePrecompiles: true,
           stateManager: this._vm.stateManager,

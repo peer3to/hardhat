@@ -1877,6 +1877,93 @@ describe("Config validation", function () {
         });
       });
     });
+
+    describe("customPrecompiles", function () {
+      const noopPrecompile = () => ({
+        executionGasUsed: 0n,
+        returnValue: new Uint8Array(),
+      });
+
+      it("should fail if a custom precompile address is invalid", function () {
+        expectHardhatError(
+          () =>
+            validateConfig({
+              networks: {
+                hardhat: {
+                  customPrecompiles: [
+                    {
+                      address: "0x1234",
+                      function: noopPrecompile,
+                    },
+                  ],
+                },
+              },
+            }),
+          ERRORS.GENERAL.INVALID_CONFIG
+        );
+      });
+
+      it("should fail if a custom precompile overrides a built-in precompile", function () {
+        expectHardhatError(
+          () =>
+            validateConfig({
+              networks: {
+                hardhat: {
+                  customPrecompiles: [
+                    {
+                      address: "0x0000000000000000000000000000000000000001",
+                      function: noopPrecompile,
+                    },
+                  ],
+                },
+              },
+            }),
+          ERRORS.GENERAL.INVALID_CONFIG
+        );
+      });
+
+      it("should fail if a custom precompile address is duplicated", function () {
+        expectHardhatError(
+          () =>
+            validateConfig({
+              networks: {
+                hardhat: {
+                  customPrecompiles: [
+                    {
+                      address: "0x0000000000000000000000000000000000000100",
+                      function: noopPrecompile,
+                    },
+                    {
+                      address: "100",
+                      function: noopPrecompile,
+                    },
+                  ],
+                },
+              },
+            }),
+          ERRORS.GENERAL.INVALID_CONFIG
+        );
+      });
+
+      it("should fail if a custom precompile function is not callable", function () {
+        expectHardhatError(
+          () =>
+            validateConfig({
+              networks: {
+                hardhat: {
+                  customPrecompiles: [
+                    {
+                      address: "0x0000000000000000000000000000000000000100",
+                      function: 123,
+                    },
+                  ],
+                },
+              },
+            }),
+          ERRORS.GENERAL.INVALID_CONFIG
+        );
+      });
+    });
   });
 
   describe("Resolved Config validation", function () {

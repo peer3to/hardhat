@@ -117,6 +117,103 @@ function validatePrivateKey(
   }
 }
 
+function normalizeHexString(str: string): string {
+  const normalized = str.trim().toLowerCase();
+  if (normalized.startsWith("0x")) {
+    return normalized;
+  }
+
+  return `0x${normalized}`;
+}
+
+function validateCustomPrecompiles(
+  customPrecompiles: unknown,
+  errors: string[]
+) {
+  if (!Array.isArray(customPrecompiles)) {
+    errors.push(
+      getErrorMessage(
+        `HardhatConfig.networks.${HARDHAT_NETWORK_NAME}.customPrecompiles`,
+        customPrecompiles,
+        "HardhatNetworkCustomPrecompile[]"
+      )
+    );
+    return;
+  }
+
+  const addresses = new Set<string>();
+
+  for (const [index, precompile] of customPrecompiles.entries()) {
+    if (typeof precompile !== "object" || precompile === null) {
+      errors.push(
+        getErrorMessage(
+          `HardhatConfig.networks.${HARDHAT_NETWORK_NAME}.customPrecompiles[${index}]`,
+          precompile,
+          "HardhatNetworkCustomPrecompile"
+        )
+      );
+      continue;
+    }
+
+    const precompileAddress = (precompile as { address?: unknown }).address;
+    const precompileFn = (precompile as { function?: unknown }).function;
+
+    if (typeof precompileAddress !== "string") {
+      errors.push(
+        getErrorMessage(
+          `HardhatConfig.networks.${HARDHAT_NETWORK_NAME}.customPrecompiles[${index}].address`,
+          precompileAddress,
+          "string"
+        )
+      );
+    } else {
+      const normalizedAddress = normalizeHexString(precompileAddress);
+
+      if (address.decode(normalizedAddress).isLeft()) {
+        errors.push(
+          getErrorMessage(
+            `HardhatConfig.networks.${HARDHAT_NETWORK_NAME}.customPrecompiles[${index}].address`,
+            precompileAddress,
+            "address"
+          )
+        );
+      } else {
+        const addressAsBigInt = BigInt(normalizedAddress);
+
+        if (addressAsBigInt === 0n) {
+          errors.push(
+            `'customPrecompiles[${index}].address' cannot be the zero address.`
+          );
+        }
+
+        if (addressAsBigInt <= 8n) {
+          errors.push(
+            `'customPrecompiles[${index}].address' cannot override one of the built-in precompiles (addresses 0x1 through 0x8).`
+          );
+        }
+
+        if (addresses.has(normalizedAddress)) {
+          errors.push(
+            `The custom precompile at address ${normalizedAddress} is defined more than once.`
+          );
+        }
+
+        addresses.add(normalizedAddress);
+      }
+    }
+
+    if (typeof precompileFn !== "function") {
+      errors.push(
+        getErrorMessage(
+          `HardhatConfig.networks.${HARDHAT_NETWORK_NAME}.customPrecompiles[${index}].function`,
+          precompileFn,
+          "function"
+        )
+      );
+    }
+  }
+}
+
 export function failure(es: ValidationError[]): string[] {
   return es.map(getMessage);
 }
@@ -516,6 +613,10 @@ export function getValidationErrors(config: any): string[] {
             `'enableTransientStorage' cannot be disabled if the hardfork is explicitly set to cancun or later. If you want to disable transient storage, use a hardfork before 'cancun'.`
           );
         }
+      }
+
+      if (hardhatNetwork.customPrecompiles !== undefined) {
+        validateCustomPrecompiles(hardhatNetwork.customPrecompiles, errors);
       }
     }
 

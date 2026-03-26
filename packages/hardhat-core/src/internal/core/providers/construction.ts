@@ -118,6 +118,7 @@ export async function createProvider(
           paths !== undefined ? getForkCacheDirPath(paths) : undefined,
         enableTransientStorage:
           hardhatNetConfig.enableTransientStorage ?? false,
+        customPrecompiles: hardhatNetConfig.customPrecompiles ?? [],
       },
       new ModulesLogger(hardhatNetConfig.loggingEnabled),
       artifacts

@@ -1,5 +1,11 @@
 # hardhat
 
+## Unreleased
+
+### Patch Changes
+
+- Added a `networks.hardhat.customPrecompiles` option to register ethereumjs custom precompiles in Hardhat Network.
+
 ## 2.20.0
 
 ### Minor Changes

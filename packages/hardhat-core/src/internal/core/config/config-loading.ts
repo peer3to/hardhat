@@ -24,12 +24,43 @@ import { DEFAULT_SOLC_VERSION } from "./default-config";
 
 const log = debug("hardhat:core:config");
 
+function isNonCjsConfigInEsmProject(filePath: string): boolean {
+  if (path.extname(filePath) !== ".js") {
+    return false;
+  }
+
+  const packageJsonPath = findClosestPackageJson(filePath);
+
+  if (packageJsonPath === null) {
+    return false;
+  }
+
+  const packageJson = fsExtra.readJsonSync(packageJsonPath) as {
+    type?: string;
+  };
+
+  return packageJson.type === "module";
+}
+
+function causedByEsmConfigImport(error: any, filePath: string): boolean {
+  if (error.code === "ERR_REQUIRE_ESM") {
+    return true;
+  }
+
+  return (
+    isNonCjsConfigInEsmProject(filePath) &&
+    error.name === "ReferenceError" &&
+    typeof error.message === "string" &&
+    error.message.includes("module is not defined")
+  );
+}
+
 export function importCsjOrEsModule(filePath: string): any {
   try {
     const imported = require(filePath);
     return imported.default !== undefined ? imported.default : imported;
   } catch (e: any) {
-    if (e.code === "ERR_REQUIRE_ESM") {
+    if (causedByEsmConfigImport(e, filePath)) {
       throw new HardhatError(
         ERRORS.GENERAL.ESM_PROJECT_WITHOUT_CJS_CONFIG,
         {},

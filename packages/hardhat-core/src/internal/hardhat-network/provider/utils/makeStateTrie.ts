@@ -1,15 +1,14 @@
 import { Trie } from "@nomicfoundation/ethereumjs-trie";
-import {
-  Account,
-  intToBytes,
-  setLengthLeft,
-} from "@nomicfoundation/ethereumjs-util";
+import { Account, Address } from "@nomicfoundation/ethereumjs-util";
 
 import { GenesisAccount } from "../node-types";
 
 import { makeAccount } from "./makeAccount";
 
-export async function makeStateTrie(genesisAccounts: GenesisAccount[]) {
+export async function makeStateTrie(
+  genesisAccounts: GenesisAccount[],
+  precompileAddresses: string[]
+) {
   const stateTrie = new Trie({ useKeyHashing: true });
 
   for (const acc of genesisAccounts) {
@@ -18,9 +17,9 @@ export async function makeStateTrie(genesisAccounts: GenesisAccount[]) {
   }
 
   // Mimic precompiles activation
-  for (let i = 1; i <= 8; i++) {
+  for (const precompileAddress of precompileAddresses) {
     await stateTrie.put(
-      setLengthLeft(intToBytes(i), 20),
+      Address.fromString(`0x${precompileAddress}`).toBytes(),
       new Account().serialize()
     );
   }
