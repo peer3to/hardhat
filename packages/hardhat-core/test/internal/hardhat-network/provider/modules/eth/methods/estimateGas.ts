@@ -15,6 +15,7 @@ import {
 import { workaroundWindowsCiFailures } from "../../../../../../utils/workaround-windows-ci-failures";
 import { assertInvalidInputError } from "../../../../helpers/assertions";
 import {
+  ESTIMATE_PROBE_CONTRACT,
   EXAMPLE_CONTRACT,
   EXAMPLE_REVERT_CONTRACT,
 } from "../../../../helpers/contracts";
@@ -88,6 +89,66 @@ describe("Eth module", function () {
           );
 
           assert.equal(gasEstimate, receipt.gasUsed);
+        });
+
+        it("should settle a nested call with a refund in one optimistic run instead of a binary search", async function () {
+          const contractAddress = await deployContract(
+            this.provider,
+            `0x${ESTIMATE_PROBE_CONTRACT.bytecode.object}`
+          );
+
+          // The node is created on the first request, so it exists after the
+          // deployment above.
+          const node = (this.hardhatNetworkProvider as any)._node;
+          if (node === undefined) {
+            this.skip();
+          }
+          const runSpy = sinon.spy(node, "_runTxAndRevertMutations");
+
+          try {
+            const call = {
+              to: contractAddress,
+              from: DEFAULT_ACCOUNTS_ADDRESSES[0],
+              data: ESTIMATE_PROBE_CONTRACT.selectors.outer,
+            };
+
+            const gasEstimate = await this.provider.send("eth_estimateGas", [
+              call,
+            ]);
+
+            // One run at the block limit, one at the gas it spent (fails:
+            // EIP-150 retention and the refund), one at (spent + refund) *
+            // 64/63 that succeeds. Without the optimistic run this is a binary
+            // search of ten or more executions.
+            assert.equal(runSpy.callCount, 3);
+
+            const txHash = await this.provider.send("eth_sendTransaction", [
+              { ...call, gas: gasEstimate },
+            ]);
+            const receipt = await this.provider.send(
+              "eth_getTransactionReceipt",
+              [txHash]
+            );
+            assert.equal(receipt.status, "0x1");
+
+            const gasUsed = rpcQuantityToBigInt(receipt.gasUsed);
+            const estimate = rpcQuantityToBigInt(gasEstimate);
+            assert.isTrue(estimate >= gasUsed, "estimate below gas used");
+
+            // The returned estimate is the gas limit of the optimistic run,
+            // not a value found by searching.
+            const optimisticRun = runSpy.thirdCall.args[0];
+            assert.equal(estimate, optimisticRun.gasLimit);
+            // Refunds are capped at half the gas spent before London and at a
+            // fifth after it, so the optimistic value stays within (2 * used)
+            // * 64/63 plus the call stipend on every hardfork.
+            assert.isTrue(
+              estimate <= (gasUsed * 2n * 64n) / 63n + 2300n,
+              `estimate ${estimate} above the optimistic bound for ${gasUsed} used`
+            );
+          } finally {
+            runSpy.restore();
+          }
         });
 
         it("should leverage block tag parameter", async function () {

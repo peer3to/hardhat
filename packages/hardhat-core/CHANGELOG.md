@@ -5,6 +5,7 @@
 ### Patch Changes
 
 - Added a `networks.hardhat.customPrecompiles` option to register ethereumjs custom precompiles in Hardhat Network.
+- `eth_estimateGas` now tries Geth's optimistic estimate, `(gas spent + refund) * 64/63 + 2300`, before falling back to the binary search. Transactions with nested calls or storage refunds, which always fail the exact-gas run, are estimated in three executions instead of up to twenty.
 
 ## 2.20.0
 

@@ -1307,3 +1307,36 @@ export const DEBUG_TRACE_CALL_CONTRACT_A = {
   },
   topics: {},
 };
+
+// A call whose exact-gas estimation run fails on Hardhat: `outer` nests a call
+// (EIP-150 keeps 1/64 of the remaining gas at the boundary) and clears a storage
+// slot it set (the refund lowers the gas used below the gas the execution needed).
+export const ESTIMATE_PROBE_CONTRACT = {
+  sourceCode: `
+pragma solidity ^0.8.8;
+
+contract EstimateProbe {
+  uint256 public slot;
+
+  function outer() external {
+    slot = 1;
+    this.inner();
+    slot = 0;
+  }
+
+  function inner() external {
+    slot = 2;
+  }
+}
+`,
+  bytecode: {
+    linkReferences: {},
+    object:
+      "6080604052348015600e575f5ffd5b506101548061001c5f395ff3fe608060405234801561000f575f5ffd5b506004361061003f575f3560e01c80631a88bc66146100435780634adb77291461006157806387c3dbb61461006b575b5f5ffd5b61004b610075565b6040516100589190610105565b60405180910390f35b61006961007a565b005b610073610083565b005b5f5481565b60025f81905550565b60015f819055503073ffffffffffffffffffffffffffffffffffffffff16634adb77296040518163ffffffff1660e01b81526004015f604051808303815f87803b1580156100cf575f5ffd5b505af11580156100e1573d5f5f3e3d5ffd5b505050505f5f81905550565b5f819050919050565b6100ff816100ed565b82525050565b5f6020820190506101185f8301846100f6565b9291505056fea2646970667358221220906ecfa99c86b35cdf57dabd82e3d497d8d7c194d2d33f9ed333d23a380a603a64736f6c63430008220033",
+  },
+  selectors: {
+    outer: "0x87c3dbb6",
+    inner: "0x4adb7729",
+    slot: "0x1a88bc66",
+  },
+};

@@ -149,6 +149,10 @@ const log = debug("hardhat:core:hardhat-network:node");
 
 /* eslint-disable @nomicfoundation/hardhat-internal-rules/only-hardhat-error */
 
+// Gas a CALL hands its callee for free; the last term of Geth's optimistic gas
+// estimate.
+const CALL_STIPEND = 2300n;
+
 export class HardhatNode extends EventEmitter {
   public static async create(
     config: NodeConfig
@@ -913,7 +917,8 @@ Hardhat Network's forking functionality only works with blocks from at least spu
       estimation: await this._correctInitialEstimation(
         blockNumberOrPending,
         txParams,
-        initialEstimation
+        initialEstimation,
+        result.gasRefund
       ),
       trace: vmTrace,
       consoleLogMessages,
@@ -2372,7 +2377,8 @@ Hardhat Network's forking functionality only works with blocks from at least spu
   private async _correctInitialEstimation(
     blockNumberOrPending: bigint | "pending",
     txParams: TransactionParams,
-    initialEstimation: bigint
+    initialEstimation: bigint,
+    gasRefund: bigint = 0n
   ): Promise<bigint> {
     let tx = await this._getFakeTransaction({
       ...txParams,
@@ -2394,6 +2400,35 @@ Hardhat Network's forking functionality only works with blocks from at least spu
 
     if (result.execResult.exceptionError === undefined) {
       return initialEstimation;
+    }
+
+    // The exact-gas run fails for most transactions that make nested calls:
+    // every call boundary keeps 1/64 of the remaining gas (EIP-150), and a
+    // storage refund is handed back only after the execution needed it. Geth's
+    // estimator therefore tries (spent + refund) * 64/63 before searching, and
+    // so does this one. It turns the common case into one extra execution
+    // instead of a binary search that re-executes the transaction up to twenty
+    // times, which is what makes estimation slow for calls whose execution is
+    // expensive. The result can exceed the true minimum by the refund (capped
+    // at a fifth of the gas spent since EIP-3529) plus 1/63; the binary search
+    // below remains the fallback when even that is not enough.
+    const optimisticEstimation =
+      ((initialEstimation + gasRefund) * 64n) / 63n + CALL_STIPEND;
+
+    if (optimisticEstimation < this.getBlockGasLimit()) {
+      const optimisticTx = await this._getFakeTransaction({
+        ...txParams,
+        gasLimit: optimisticEstimation,
+      });
+
+      const optimisticResult = await this._runInBlockContext(
+        blockNumberOrPending,
+        () => this._runTxAndRevertMutations(optimisticTx, blockNumberOrPending)
+      );
+
+      if (optimisticResult.execResult.exceptionError === undefined) {
+        return optimisticEstimation;
+      }
     }
 
     return this._binarySearchEstimation(

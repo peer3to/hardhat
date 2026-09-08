@@ -83,7 +83,7 @@ function isEthersBigNumber(n: any) {
 function isBigNumberJsBigNumber(n: any) {
   try {
     // eslint-disable-next-line import/no-extraneous-dependencies
-    const BigNumber: typeof import("bignumber.js") = require("bignumber.js");
+    const BigNumber: typeof import("bignumber.js").default = require("bignumber.js");
     return BigNumber.isBigNumber(n);
   } catch (e) {
     return false;
