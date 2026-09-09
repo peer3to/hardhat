@@ -6,7 +6,7 @@
 
 - Added a `networks.hardhat.customPrecompiles` option to register ethereumjs custom precompiles in Hardhat Network.
 - Pending-block simulations (`eth_call` and `eth_estimateGas` with the `pending` tag) no longer notify `newHeads`/`logs` subscriptions or polling filters about the temporary block they mine and revert. Clients could otherwise act on logs of a block that never became canonical while the same transactions were mined again later with a different timestamp.
-- `eth_estimateGas` now tries Geth's optimistic estimate, `(gas spent + refund) * 64/63 + 2300`, before falling back to the binary search. Transactions with nested calls or storage refunds, which always fail the exact-gas run, are estimated in three executions instead of up to twenty.
+- `eth_estimateGas` runs the transaction once and returns the gas it spent, refunds included, plus a 30% margin, capped at the block gas limit. The original estimator searched for the exact minimum with up to twenty re-executions, which on this development node took seconds for heavy calls and, since the node serves one request at a time, delayed every other client meanwhile.
 
 ## 2.20.0
 

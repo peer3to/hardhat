@@ -149,9 +149,14 @@ const log = debug("hardhat:core:hardhat-network:node");
 
 /* eslint-disable @nomicfoundation/hardhat-internal-rules/only-hardhat-error */
 
-// Gas a CALL hands its callee for free; the last term of Geth's optimistic gas
-// estimate.
-const CALL_STIPEND = 2300n;
+// `eth_estimateGas` runs the transaction once and returns the gas it spent,
+// refunds included, plus this margin. Hardhat's original estimator searched for
+// the exact minimum with up to twenty re-executions of the transaction, which
+// on this development node costs seconds for a heavy call and blocks every
+// other request meanwhile. A fixed margin covers the gas retained at nested
+// call boundaries (EIP-150) and refunds handed back only after they were spent.
+const ESTIMATE_GAS_MARGIN_NUMERATOR = 13n;
+const ESTIMATE_GAS_MARGIN_DENOMINATOR = 10n;
 
 export class HardhatNode extends EventEmitter {
   public static async create(
@@ -915,15 +920,23 @@ Hardhat Network's forking functionality only works with blocks from at least spu
       };
     }
 
-    const initialEstimation = result.totalGasSpent;
+    // One execution: the gas the run needed before its refund, plus a fixed
+    // margin, capped at the block gas limit. `gasRefund` is the uncapped refund
+    // counter; the EVM grants at most a fifth of the gross gas (EIP-3529), a
+    // half before it, which in terms of the net `totalGasSpent` is a quarter,
+    // or the whole of it.
+    const refundCap = this._vm.common.isActivatedEIP(3529)
+      ? result.totalGasSpent / 4n
+      : result.totalGasSpent;
+    const grantedRefund =
+      result.gasRefund < refundCap ? result.gasRefund : refundCap;
+    const padded =
+      ((result.totalGasSpent + grantedRefund) * ESTIMATE_GAS_MARGIN_NUMERATOR) /
+      ESTIMATE_GAS_MARGIN_DENOMINATOR;
+    const blockGasLimit = this.getBlockGasLimit();
 
     return {
-      estimation: await this._correctInitialEstimation(
-        blockNumberOrPending,
-        txParams,
-        initialEstimation,
-        result.gasRefund
-      ),
+      estimation: padded > blockGasLimit ? blockGasLimit : padded,
       trace: vmTrace,
       consoleLogMessages,
     };
@@ -2387,152 +2400,6 @@ Hardhat Network's forking functionality only works with blocks from at least spu
       return this._stateManager.restoreForkBlockContext(stateRoot);
     }
     return this._stateManager.setStateRoot(stateRoot);
-  }
-
-  private async _correctInitialEstimation(
-    blockNumberOrPending: bigint | "pending",
-    txParams: TransactionParams,
-    initialEstimation: bigint,
-    gasRefund: bigint = 0n
-  ): Promise<bigint> {
-    let tx = await this._getFakeTransaction({
-      ...txParams,
-      gasLimit: initialEstimation,
-    });
-
-    if (tx.getBaseFee() >= initialEstimation) {
-      initialEstimation = tx.getBaseFee() + 1n;
-
-      tx = await this._getFakeTransaction({
-        ...txParams,
-        gasLimit: initialEstimation,
-      });
-    }
-
-    const result = await this._runInBlockContext(blockNumberOrPending, () =>
-      this._runTxAndRevertMutations(tx, blockNumberOrPending)
-    );
-
-    if (result.execResult.exceptionError === undefined) {
-      return initialEstimation;
-    }
-
-    // The exact-gas run fails for most transactions that make nested calls:
-    // every call boundary keeps 1/64 of the remaining gas (EIP-150), and a
-    // storage refund is handed back only after the execution needed it. Geth's
-    // estimator therefore tries (spent + refund) * 64/63 before searching, and
-    // so does this one. It turns the common case into one extra execution
-    // instead of a binary search that re-executes the transaction up to twenty
-    // times, which is what makes estimation slow for calls whose execution is
-    // expensive. The result can exceed the true minimum by the refund (capped
-    // at a fifth of the gas spent since EIP-3529) plus 1/63; the binary search
-    // below remains the fallback when even that is not enough.
-    const optimisticEstimation =
-      ((initialEstimation + gasRefund) * 64n) / 63n + CALL_STIPEND;
-
-    if (optimisticEstimation < this.getBlockGasLimit()) {
-      const optimisticTx = await this._getFakeTransaction({
-        ...txParams,
-        gasLimit: optimisticEstimation,
-      });
-
-      const optimisticResult = await this._runInBlockContext(
-        blockNumberOrPending,
-        () => this._runTxAndRevertMutations(optimisticTx, blockNumberOrPending)
-      );
-
-      if (optimisticResult.execResult.exceptionError === undefined) {
-        return optimisticEstimation;
-      }
-    }
-
-    return this._binarySearchEstimation(
-      blockNumberOrPending,
-      txParams,
-      initialEstimation,
-      this.getBlockGasLimit()
-    );
-  }
-
-  private async _binarySearchEstimation(
-    blockNumberOrPending: bigint | "pending",
-    txParams: TransactionParams,
-    highestFailingEstimation: bigint,
-    lowestSuccessfulEstimation: bigint,
-    roundNumber = 0
-  ): Promise<bigint> {
-    if (lowestSuccessfulEstimation <= highestFailingEstimation) {
-      // This shouldn't happen, but we don't want to go into an infinite loop
-      // if it ever happens
-      return lowestSuccessfulEstimation;
-    }
-
-    const MAX_GAS_ESTIMATION_IMPROVEMENT_ROUNDS = 20;
-
-    const diff = lowestSuccessfulEstimation - highestFailingEstimation;
-
-    const minDiff =
-      highestFailingEstimation >= 4_000_000n
-        ? 50_000
-        : highestFailingEstimation >= 1_000_000n
-        ? 10_000
-        : highestFailingEstimation >= 100_000n
-        ? 1_000
-        : highestFailingEstimation >= 50_000n
-        ? 500
-        : highestFailingEstimation >= 30_000n
-        ? 300
-        : 200;
-
-    if (diff <= minDiff) {
-      return lowestSuccessfulEstimation;
-    }
-
-    if (roundNumber > MAX_GAS_ESTIMATION_IMPROVEMENT_ROUNDS) {
-      return lowestSuccessfulEstimation;
-    }
-
-    const binSearchNewEstimation = highestFailingEstimation + diff / 2n;
-
-    const optimizedEstimation =
-      roundNumber === 0
-        ? 3n * highestFailingEstimation
-        : binSearchNewEstimation;
-
-    const newEstimation =
-      optimizedEstimation > binSearchNewEstimation
-        ? binSearchNewEstimation
-        : optimizedEstimation;
-
-    // Let other things execute
-    await new Promise((resolve) => setImmediate(resolve));
-
-    const tx = await this._getFakeTransaction({
-      ...txParams,
-      gasLimit: newEstimation,
-    });
-
-    const result = await this._runInBlockContext(blockNumberOrPending, () =>
-      this._runTxAndRevertMutations(tx, blockNumberOrPending)
-    );
-
-    if (result.execResult.exceptionError === undefined) {
-      return this._binarySearchEstimation(
-        blockNumberOrPending,
-        txParams,
-        highestFailingEstimation,
-        newEstimation,
-        roundNumber + 1
-      );
-    }
-
-    return this._binarySearchEstimation(
-      blockNumberOrPending,
-      txParams,
-      newEstimation,
-      lowestSuccessfulEstimation,
-      roundNumber + 1
-    );
   }
 
   private async _applyStateOverrideSet(stateOverrideSet: StateOverrideSet) {

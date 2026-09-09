@@ -55,7 +55,8 @@ describe("Eth module", function () {
             },
           ]);
 
-          assert.closeTo(Number(estimation), 21_000, 5);
+          // 21_000 spent plus the 30% margin.
+          assert.equal(Number(estimation), 27_300);
         });
 
         it("should estimate the gas for a contract call", async function () {
@@ -88,10 +89,16 @@ describe("Eth module", function () {
             [tx]
           );
 
-          assert.equal(gasEstimate, receipt.gasUsed);
+          // The estimate is the gas the run needed before its refund plus the
+          // fixed margin. The receipt's gasUsed is net of the refund, which
+          // EIP-3529 caps at a quarter of the net figure.
+          const gasUsed = rpcQuantityToBigInt(receipt.gasUsed);
+          const estimate = rpcQuantityToBigInt(gasEstimate);
+          assert.isTrue(estimate >= (gasUsed * 13n) / 10n);
+          assert.isTrue(estimate <= (gasUsed * 5n * 13n) / 40n);
         });
 
-        it("should settle a nested call with a refund in one optimistic run instead of a binary search", async function () {
+        it("should run the transaction once and return the gas spent plus a 30% margin", async function () {
           const contractAddress = await deployContract(
             this.provider,
             `0x${ESTIMATE_PROBE_CONTRACT.bytecode.object}`
@@ -116,11 +123,9 @@ describe("Eth module", function () {
               call,
             ]);
 
-            // One run at the block limit, one at the gas it spent (fails:
-            // EIP-150 retention and the refund), one at (spent + refund) *
-            // 64/63 that succeeds. Without the optimistic run this is a binary
-            // search of ten or more executions.
-            assert.equal(runSpy.callCount, 3);
+            // A nested call with a storage refund used to need a binary search
+            // of ten or more executions; the estimate is now a single run.
+            assert.equal(runSpy.callCount, 1);
 
             const txHash = await this.provider.send("eth_sendTransaction", [
               { ...call, gas: gasEstimate },
@@ -133,18 +138,10 @@ describe("Eth module", function () {
 
             const gasUsed = rpcQuantityToBigInt(receipt.gasUsed);
             const estimate = rpcQuantityToBigInt(gasEstimate);
-            assert.isTrue(estimate >= gasUsed, "estimate below gas used");
-
-            // The returned estimate is the gas limit of the optimistic run,
-            // not a value found by searching.
-            const optimisticRun = runSpy.thirdCall.args[0];
-            assert.equal(estimate, optimisticRun.gasLimit);
-            // Refunds are capped at half the gas spent before London and at a
-            // fifth after it, so the optimistic value stays within (2 * used)
-            // * 64/63 plus the call stipend on every hardfork.
+            assert.isTrue(estimate >= (gasUsed * 13n) / 10n, "margin missing");
             assert.isTrue(
-              estimate <= (gasUsed * 2n * 64n) / 63n + 2300n,
-              `estimate ${estimate} above the optimistic bound for ${gasUsed} used`
+              estimate <= (gasUsed * 5n * 13n) / 40n,
+              `estimate ${estimate} above 1.3x of spent plus refund for ${gasUsed} used`
             );
           } finally {
             runSpy.restore();
