@@ -415,6 +415,10 @@ Hardhat Network's forking functionality only works with blocks from at least spu
 
   private _lastFilterId: bigint = 0n;
   private _filters: Map<string, Filter> = new Map();
+  // Depth of pending-block simulations (`eth_call`/`eth_estimateGas` against
+  // "pending"). The block mined inside one is reverted right after the call,
+  // so filters and subscriptions must never learn about it.
+  private _simulatedBlockDepth = 0;
 
   private _nextSnapshotId = 1; // We start in 1 to mimic Ganache
   private readonly _snapshots: Snapshot[] = [];
@@ -2245,6 +2249,15 @@ Hardhat Network's forking functionality only works with blocks from at least spu
 
     this._blockchain.addTransactionReceipts(receipts);
 
+    if (this._simulatedBlockDepth > 0) {
+      // A pending-block simulation: the block is reverted as soon as the call
+      // returns, so it must not reach newHeads/logs subscribers or polling
+      // filters. Clients would otherwise act on receipts and logs of a block
+      // that never becomes canonical, and the transactions are mined again
+      // later, in a different block with a different timestamp.
+      return;
+    }
+
     const td = await this.getBlockTotalDifficulty(block);
     const rpcLogs: RpcLogOutput[] = [];
     for (const receipt of receipts) {
@@ -2341,10 +2354,12 @@ Hardhat Network's forking functionality only works with blocks from at least spu
 
   private async _runInPendingBlockContext<T>(action: () => Promise<T>) {
     const snapshotId = await this.takeSnapshot();
+    this._simulatedBlockDepth += 1;
     try {
       await this.mineBlock();
       return await action();
     } finally {
+      this._simulatedBlockDepth -= 1;
       await this.revertToSnapshot(snapshotId);
     }
   }

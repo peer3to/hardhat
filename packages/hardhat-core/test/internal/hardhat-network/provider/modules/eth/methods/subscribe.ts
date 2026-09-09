@@ -158,6 +158,79 @@ describe("Eth module", function () {
           assert.lengthOf(getResults().messageResults, 1);
         });
 
+        it("does not notify subscribers or filters about the temporary block of a pending-block simulation", async function () {
+          const exampleContract = await deployContract(
+            this.provider,
+            `0x${EXAMPLE_CONTRACT.bytecode.object}`
+          );
+
+          const headsSubscription = await this.provider.send("eth_subscribe", [
+            "newHeads",
+          ]);
+          const logsSubscription = await this.provider.send("eth_subscribe", [
+            "logs",
+            { address: exampleContract },
+          ]);
+          const blockFilter = await this.provider.send("eth_newBlockFilter");
+          // A new block filter reports the current head on its first poll.
+          await this.provider.send("eth_getFilterChanges", [blockFilter]);
+          const logFilter = await this.provider.send("eth_newFilter", [
+            { address: exampleContract },
+          ]);
+          const getHeads = createFilterResultsGetter(
+            this.provider,
+            headsSubscription
+          );
+          const getLogs = createFilterResultsGetter(
+            this.provider,
+            logsSubscription
+          );
+
+          const newState =
+            "000000000000000000000000000000000000000000000000000000000000007b";
+          const call = {
+            to: exampleContract,
+            from: DEFAULT_ACCOUNTS_ADDRESSES[0],
+            data: EXAMPLE_CONTRACT.selectors.modifiesState + newState,
+          };
+
+          await this.provider.send("evm_setAutomine", [false]);
+          try {
+            await this.provider.send("eth_sendTransaction", [call]);
+
+            // Both simulate the pending block: they mine the pending
+            // transactions into a temporary block and revert it afterwards.
+            await this.provider.send("eth_estimateGas", [call, "pending"]);
+            await this.provider.send("eth_call", [call, "pending"]);
+
+            assert.lengthOf(getHeads().notificationsResults, 0);
+            assert.lengthOf(getLogs().notificationsResults, 0);
+            assert.lengthOf(
+              await this.provider.send("eth_getFilterChanges", [blockFilter]),
+              0
+            );
+            assert.lengthOf(
+              await this.provider.send("eth_getFilterChanges", [logFilter]),
+              0
+            );
+
+            await this.provider.send("evm_mine", []);
+
+            assert.lengthOf(getHeads().notificationsResults, 1);
+            assert.lengthOf(getLogs().notificationsResults, 1);
+            assert.lengthOf(
+              await this.provider.send("eth_getFilterChanges", [blockFilter]),
+              1
+            );
+            assert.lengthOf(
+              await this.provider.send("eth_getFilterChanges", [logFilter]),
+              1
+            );
+          } finally {
+            await this.provider.send("evm_setAutomine", [true]);
+          }
+        });
+
         it("Supports logs subscribe via topic", async function () {
           const [
             ,
