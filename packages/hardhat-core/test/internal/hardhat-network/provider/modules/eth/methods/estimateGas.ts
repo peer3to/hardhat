@@ -148,6 +148,51 @@ describe("Eth module", function () {
           }
         });
 
+        it("should keep the chain clock when the estimation takes longer than a second", async function () {
+          // The node is created on the first request.
+          await this.provider.send("eth_blockNumber");
+          const node = (this.hardhatNetworkProvider as any)._node;
+          if (node === undefined) {
+            this.skip();
+          }
+          const clock = sinon.useFakeTimers({
+            now: Date.now(),
+            toFake: ["Date"],
+          });
+          const run = node._runTxAndRevertMutations.bind(node);
+          const runStub = sinon
+            .stub(node, "_runTxAndRevertMutations")
+            .callsFake(async (...args: unknown[]) => {
+              const result = await run(...args);
+              // A simulation under load: five seconds pass while it runs.
+              clock.tick(5_000);
+              return result;
+            });
+
+          try {
+            const timeIncrement: bigint = node.getTimeIncrement();
+
+            await this.provider.send("eth_estimateGas", [
+              { from: zeroAddress(), to: zeroAddress() },
+            ]);
+
+            assert.equal(node.getTimeIncrement(), timeIncrement);
+            await this.provider.send("evm_mine");
+            const block: RpcBlockOutput = await this.provider.send(
+              "eth_getBlockByNumber",
+              ["latest", false]
+            );
+            assert.isTrue(
+              rpcQuantityToBigInt(block.timestamp) >=
+                BigInt(Math.floor(Date.now() / 1000)) + timeIncrement,
+              "the next block is stamped behind the clock"
+            );
+          } finally {
+            runStub.restore();
+            clock.restore();
+          }
+        });
+
         it("should leverage block tag parameter", async function () {
           const firstBlock = await getFirstBlock();
           const contractAddress = await deployContract(

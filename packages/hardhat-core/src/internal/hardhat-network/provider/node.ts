@@ -2366,6 +2366,9 @@ Hardhat Network's forking functionality only works with blocks from at least spu
   }
 
   private async _runInPendingBlockContext<T>(action: () => Promise<T>) {
+    // A simulation keeps the chain clock: reverting the snapshot alone would
+    // move it back by the time the simulation took (see revertToSnapshot).
+    const timeIncrement = this.getTimeIncrement();
     const snapshotId = await this.takeSnapshot();
     this._simulatedBlockDepth += 1;
     try {
@@ -2374,6 +2377,7 @@ Hardhat Network's forking functionality only works with blocks from at least spu
     } finally {
       this._simulatedBlockDepth -= 1;
       await this.revertToSnapshot(snapshotId);
+      this.setTimeIncrement(timeIncrement);
     }
   }
 
